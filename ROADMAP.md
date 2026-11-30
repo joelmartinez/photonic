@@ -12,6 +12,10 @@ Photonic is the shared browser 3D/WebXR rendering engine for the portfolio (Vomi
 - **⛔ GATE — npm publish.** Publishing happens only on Joel's explicit word, with his npm account credentials through the secure flow. The chain prepares everything up to this gate and stops.
 - **C1 — Consumer flip (after the gate).** Every consumer changes its dependency line from the peer checkout to the published version; imports do not change. Each flip is verified through that project's real build. The consumers, per Joel (2026-11-10): the Vomitorium; the KataPose platform builds; **codecube.net** — the Static-Site-Generator replaces the integrated copy Photonic was extracted from, closing the loop (the origin site becomes an ordinary consumer); and **HootCAD** (owlprecision/hootcad), which takes the published package up as its rendering layer when that workstream reaches it.
 
+## Photonic Physics (added 2026-11-30)
+
+A sibling package, `@codecube/photonic-physics` in `physics/` in this repo, wrapping the Rapier engine behind a small rigid-body API so scenes can simulate falling, resting, colliding, and articulated mechanisms. Its shape is settled and its skeleton is landed: design record in design/PHYSICS.md, headless proof in physics/test/proof.mjs. Follow-on steps, in order: joint motors and position control; colliders built from a drawn object's geometry; a scene-binding helper once a second consumer repeats the wiring. Publishing is the owner's word only, as with the renderer.
+
 ## Standing rules
 
 The local repo is canonical; the GitHub mirror refreshes by snapshot push from interactive sessions after roadmap-level stages — chain sessions commit locally and never push. npm publishing only on Joel's word. Code comments stay lean.
