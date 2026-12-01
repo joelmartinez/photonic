@@ -22,6 +22,91 @@ function quat(q) {
   return { x: V(q.x), y: V(q.y), z: V(q.z), w: V(q.w, 1) };
 }
 
+// Points arrive as a flat number list, or as a list of [x, y, z] / {x, y, z}.
+function flatPoints(points, what) {
+  if (!points) throw new Error(`photonic-physics: ${what} needs points`);
+  const arr = Array.from(points);
+  if (!arr.length) throw new Error(`photonic-physics: ${what} needs points`);
+  if (typeof arr[0] === 'number') {
+    if (arr.length % 3) throw new Error(`photonic-physics: ${what} points must come in threes (x, y, z)`);
+    return new Float32Array(arr);
+  }
+  const out = new Float32Array(arr.length * 3);
+  arr.forEach((p, i) => {
+    const v = vec3(p, { x: 0, y: 0, z: 0 });
+    out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z;
+  });
+  return out;
+}
+
+function flatIndices(indices, vertexCount, what) {
+  if (indices != null) return new Uint32Array(Array.from(indices));
+  // No index list: the vertices are a triangle soup, in order.
+  if (vertexCount % 3) throw new Error(`photonic-physics: ${what} without indices needs a vertex count divisible by three`);
+  const out = new Uint32Array(vertexCount);
+  for (let i = 0; i < vertexCount; i++) out[i] = i;
+  return out;
+}
+
+// This engine build happily returns a "hull" for flat, coplanar points — a
+// collider with no volume that collides like a sheet, not a solid (found by
+// the proof, 2026-12-01). Hull shapes therefore check for real volume first:
+// the points must not all lie in one plane.
+function assertHasVolume(pts, what) {
+  const n = pts.length / 3;
+  const at = (i) => [pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const len = (a) => Math.hypot(a[0], a[1], a[2]);
+  const p0 = at(0);
+  let p1 = null, d1 = 0;
+  for (let i = 1; i < n; i++) { const d = len(sub(at(i), p0)); if (d > d1) { d1 = d; p1 = at(i); } }
+  if (!p1 || d1 === 0) throw new Error(`photonic-physics: ${what} points are all the same point; a hull needs volume`);
+  const axis = sub(p1, p0);
+  let p2 = null, d2 = 0;
+  for (let i = 1; i < n; i++) {
+    const v = sub(at(i), p0);
+    const cross = [axis[1] * v[2] - axis[2] * v[1], axis[2] * v[0] - axis[0] * v[2], axis[0] * v[1] - axis[1] * v[0]];
+    const d = len(cross) / d1;
+    if (d > d2) { d2 = d; p2 = at(i); }
+  }
+  if (!p2 || d2 === 0) throw new Error(`photonic-physics: ${what} points all lie on one line; a hull needs volume`);
+  const e1 = sub(p1, p0), e2 = sub(p2, p0);
+  const normal = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+  const nl = len(normal);
+  let maxOff = 0;
+  for (let i = 0; i < n; i++) {
+    const v = sub(at(i), p0);
+    maxOff = Math.max(maxOff, Math.abs((v[0] * normal[0] + v[1] * normal[1] + v[2] * normal[2]) / nl));
+  }
+  if (maxOff < 1e-6) throw new Error(`photonic-physics: ${what} points all lie in one plane; a hull needs volume, and a flat shape wants a cuboid or a trimesh instead`);
+}
+
+// Pull plain vertex/index arrays out of a drawn object's geometry: the
+// JSCAD-shaped data Photonic's addGeometry takes ({ positions, indices }),
+// a THREE.BufferGeometry ({ attributes.position.array, index.array }), or a
+// mesh-like object carrying one under .geometry. No engine type is imported.
+function geometryArrays(source, what) {
+  if (!source) throw new Error(`photonic-physics: ${what} needs a geometry`);
+  const g = source.geometry || source;
+  const rawPositions = g.positions ?? g.vertices ?? g.attributes?.position?.array;
+  if (!rawPositions) throw new Error(`photonic-physics: ${what} could not find vertex positions on the geometry given`);
+  const vertices = flatPoints(rawPositions, what);
+  const rawIndices = g.indices ?? (g.index ? (g.index.array ?? g.index) : null);
+  return { vertices, indices: rawIndices == null ? null : Array.from(rawIndices) };
+}
+
+// Build a shape from a drawn object's geometry. kind is 'convexHull' (the
+// default: the smallest convex shape wrapping the geometry — right for a
+// moving part) or 'trimesh' (the geometry's own triangles — right for a
+// fixed shape other bodies collide against; a dynamic trimesh cannot spin
+// reliably, and the engine treats its mass as coming from its surface).
+export function shapeFromGeometry(source, kind = 'convexHull') {
+  const { vertices, indices } = geometryArrays(source, 'shapeFromGeometry');
+  if (kind === 'convexHull') return { kind, points: vertices };
+  if (kind === 'trimesh') return { kind, vertices, indices };
+  throw new Error(`photonic-physics: shapeFromGeometry kind must be "convexHull" or "trimesh", not "${kind}"`);
+}
+
 function colliderDesc(shape) {
   if (!shape || !shape.kind) throw new Error('photonic-physics: a body needs a shape with a kind');
   let desc;
@@ -43,6 +128,34 @@ function colliderDesc(shape) {
     case 'cone':
       desc = RAPIER.ColliderDesc.cone(V(shape.halfHeight, 0.5), V(shape.radius, 0.5));
       break;
+    case 'convexHull': {
+      const source = shape.geometry ? geometryArrays(shape.geometry, 'a convexHull shape').vertices : shape.points;
+      const points = flatPoints(source, 'a convexHull shape');
+      assertHasVolume(points, 'a convexHull shape\'s');
+      desc = RAPIER.ColliderDesc.convexHull(points);
+      if (!desc) throw new Error('photonic-physics: the points given do not form a convex hull (they may be flat or degenerate)');
+      break;
+    }
+    case 'convexMesh': {
+      const arrays = shape.geometry
+        ? geometryArrays(shape.geometry, 'a convexMesh shape')
+        : { vertices: flatPoints(shape.vertices ?? shape.points, 'a convexMesh shape'), indices: shape.indices ?? null };
+      const vertices = arrays.vertices instanceof Float32Array ? arrays.vertices : flatPoints(arrays.vertices, 'a convexMesh shape');
+      assertHasVolume(vertices, 'a convexMesh shape\'s');
+      const indices = flatIndices(arrays.indices, vertices.length / 3, 'a convexMesh shape');
+      desc = RAPIER.ColliderDesc.convexMesh(vertices, indices);
+      if (!desc) throw new Error('photonic-physics: the geometry given does not form a convex mesh (it may be flat or degenerate)');
+      break;
+    }
+    case 'trimesh': {
+      const arrays = shape.geometry
+        ? geometryArrays(shape.geometry, 'a trimesh shape')
+        : { vertices: flatPoints(shape.vertices ?? shape.points, 'a trimesh shape'), indices: shape.indices ?? null };
+      const vertices = arrays.vertices instanceof Float32Array ? arrays.vertices : flatPoints(arrays.vertices, 'a trimesh shape');
+      const indices = flatIndices(arrays.indices, vertices.length / 3, 'a trimesh shape');
+      desc = RAPIER.ColliderDesc.trimesh(vertices, indices);
+      break;
+    }
     default:
       throw new Error(`photonic-physics: unknown shape kind "${shape.kind}"`);
   }
@@ -186,12 +299,15 @@ class PhysicsWorld {
     if (options.lockRotations) desc.lockRotations();
     const rigidBody = this._world.createRigidBody(desc);
     let collider = null;
-    if (options.shape) {
+    // A body can be built straight from a drawn object's geometry instead of
+    // a named shape: addBody({ geometry, collider: 'convexHull' | 'trimesh' }).
+    const shape = options.shape ?? (options.geometry ? shapeFromGeometry(options.geometry, options.collider || 'convexHull') : null);
+    if (shape) {
       const cd = colliderDesc({
-        ...options.shape,
-        density: options.density ?? options.shape.density,
-        friction: options.friction ?? options.shape.friction,
-        restitution: options.restitution ?? options.shape.restitution,
+        ...shape,
+        density: options.density ?? shape.density,
+        friction: options.friction ?? shape.friction,
+        restitution: options.restitution ?? shape.restitution,
       });
       collider = this._world.createCollider(cd, rigidBody);
     }

@@ -4,7 +4,22 @@
 // staying at its joint radius; a revolute motor drives a hanging link to a
 // target angle, holds it, and frees it again; and a prismatic motor drives
 // a slider to a target position, then at a steady velocity, then holds it.
-import { createPhysicsWorld } from '../src/index.js';
+import { createPhysicsWorld, shapeFromGeometry } from '../src/index.js';
+
+// A drawn box's geometry, in the plain-data shape Photonic's addGeometry
+// takes: eight corners and twelve triangles, half-extent h, centred at 0.
+function boxGeometry(h) {
+  const positions = [
+    -h, -h, -h, h, -h, -h, h, h, -h, -h, h, -h,
+    -h, -h, h, h, -h, h, h, h, h, -h, h, h,
+  ];
+  const indices = [
+    0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6,
+    0, 4, 1, 1, 4, 5, 2, 6, 3, 3, 6, 7,
+    0, 3, 4, 3, 7, 4, 1, 5, 2, 2, 5, 6,
+  ];
+  return { positions, indices };
+}
 
 let failures = 0;
 function check(name, ok, detail = '') {
@@ -84,6 +99,53 @@ function check(name, ok, detail = '') {
   for (let i = 0; i < 120; i++) world.step(1 / 60);
   const reheld = slider.getPosition();
   check('position motor holds the slider where the velocity drive stopped', Math.abs(reheld.x - 0.5) < 0.02, `x=${reheld.x.toFixed(3)}, expected 0.5`);
+  world.dispose();
+}
+
+// Scene 5: a collider built from a drawn object's geometry. The hull of a
+// box's corners, dropped the same way as Scene 1's cuboid, rests at the
+// same height — the hull wraps the drawn shape, not a guessed primitive.
+{
+  const world = await createPhysicsWorld();
+  world.addBody({ type: 'fixed', shape: { kind: 'cuboid', halfExtents: { x: 10, y: 0.5, z: 10 } }, position: { x: 0, y: -0.5, z: 0 } });
+  const part = world.addBody({ geometry: boxGeometry(0.5), position: { x: 0, y: 5, z: 0 } });
+  for (let i = 0; i < 240; i++) world.step(1 / 60);
+  const rest = part.getPosition();
+  check('a hull built from drawn geometry falls and rests like the shape it wraps', Math.abs(rest.y - 0.5) < 0.02, `rest y=${rest.y.toFixed(3)} after 4s, expected 0.5`);
+  world.dispose();
+}
+
+// Scene 6: a fixed trimesh built from a drawn object's geometry. A closed
+// box mesh as the ground: a ball dropped on it rests on its top face, which
+// only happens if the mesh's own triangles collide.
+{
+  const world = await createPhysicsWorld();
+  const groundShape = shapeFromGeometry(boxGeometry(5), 'trimesh');
+  // Scale the ground box flat: reuse the shape's vertices scaled in y.
+  const verts = Float32Array.from(groundShape.vertices);
+  for (let i = 1; i < verts.length; i += 3) verts[i] *= 0.1;
+  world.addBody({ type: 'fixed', shape: { kind: 'trimesh', vertices: verts, indices: groundShape.indices }, position: { x: 0, y: -0.5, z: 0 } });
+  const ball = world.addBody({ shape: { kind: 'ball', radius: 0.5 }, position: { x: 0, y: 5, z: 0 } });
+  for (let i = 0; i < 240; i++) world.step(1 / 60);
+  const rest = ball.getPosition();
+  check('a ball rests on a fixed trimesh built from drawn geometry', Math.abs(rest.y - 0.5) < 0.05, `rest y=${rest.y.toFixed(3)} after 4s, expected 0.5 (mesh top at y=0)`);
+  world.dispose();
+}
+
+// Scene 7: a BufferGeometry-shaped source works too, and degenerate
+// geometry fails plainly instead of building a broken collider.
+{
+  const world = await createPhysicsWorld();
+  world.addBody({ type: 'fixed', shape: { kind: 'cuboid', halfExtents: { x: 10, y: 0.5, z: 10 } }, position: { x: 0, y: -0.5, z: 0 } });
+  const g = boxGeometry(0.5);
+  const bufferGeometry = { attributes: { position: { array: Float32Array.from(g.positions) } }, index: { array: Uint32Array.from(g.indices) } };
+  const part = world.addBody({ shape: shapeFromGeometry({ geometry: bufferGeometry }), position: { x: 0, y: 5, z: 0 } });
+  for (let i = 0; i < 240; i++) world.step(1 / 60);
+  const rest = part.getPosition();
+  check('a hull built from a BufferGeometry-shaped source rests at the same height', Math.abs(rest.y - 0.5) < 0.02, `rest y=${rest.y.toFixed(3)} after 4s, expected 0.5`);
+  let threw = false;
+  try { world.addBody({ shape: { kind: 'convexHull', points: [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0] }, position: { x: 0, y: 9, z: 0 } }); } catch { threw = true; }
+  check('flat points that form no hull throw instead of building a broken collider', threw);
   world.dispose();
 }
 

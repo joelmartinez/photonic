@@ -2,6 +2,12 @@
 
 All notable changes to the physics package are recorded here. The package follows Semantic Versioning; the version in this folder's package.json is its source of truth. Nothing is published to npm except on the owner's explicit word.
 
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- Colliders built from a drawn object's geometry: `shapeFromGeometry(source, kind)` reads the plain data Photonic's `addGeometry` takes (`{ positions, indices }`), a THREE.BufferGeometry, or a mesh-like object carrying either under `.geometry`, and returns a `convexHull` shape (the default) or a `trimesh` shape; `addBody({ geometry, collider })` is the one-call form, and a `convexMesh` shape kind (vertices plus indices) is available directly. One engine behaviour found while proving this is recorded in `../design/PHYSICS.md`: this engine build returns a hull for flat, coplanar points instead of failing, so hull shapes first check that their points have real volume and throw plainly when they do not. The headless proof grows to fifteen checks: a hull built from drawn geometry falls and rests at the same height as its cuboid twin, a ball rests on a fixed trimesh built from drawn geometry, a hull built from a BufferGeometry-shaped source rests at the same height, and flat points throw.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

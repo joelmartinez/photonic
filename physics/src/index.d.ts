@@ -1,11 +1,22 @@
 export interface Vec3Like { x?: number; y?: number; z?: number }
 export interface QuatLike { x?: number; y?: number; z?: number; w?: number }
+interface ShapeProps { density?: number; friction?: number; restitution?: number }
+export interface GeometryLike {
+  positions?: ArrayLike<number>; vertices?: ArrayLike<number>; indices?: ArrayLike<number>;
+  attributes?: { position?: { array: ArrayLike<number> } };
+  index?: { array: ArrayLike<number> } | ArrayLike<number> | null;
+  geometry?: GeometryLike;
+}
 export type ShapeDesc =
-  | { kind: 'cuboid'; halfExtents?: Vec3Like | number[]; density?: number; friction?: number; restitution?: number }
-  | { kind: 'ball'; radius?: number; density?: number; friction?: number; restitution?: number }
-  | { kind: 'capsule'; halfHeight?: number; radius?: number; density?: number; friction?: number; restitution?: number }
-  | { kind: 'cylinder'; halfHeight?: number; radius?: number; density?: number; friction?: number; restitution?: number }
-  | { kind: 'cone'; halfHeight?: number; radius?: number; density?: number; friction?: number; restitution?: number };
+  | ({ kind: 'cuboid'; halfExtents?: Vec3Like | number[] } & ShapeProps)
+  | ({ kind: 'ball'; radius?: number } & ShapeProps)
+  | ({ kind: 'capsule'; halfHeight?: number; radius?: number } & ShapeProps)
+  | ({ kind: 'cylinder'; halfHeight?: number; radius?: number } & ShapeProps)
+  | ({ kind: 'cone'; halfHeight?: number; radius?: number } & ShapeProps)
+  | ({ kind: 'convexHull'; points?: ArrayLike<number> | (Vec3Like | number[])[]; geometry?: GeometryLike } & ShapeProps)
+  | ({ kind: 'convexMesh'; vertices?: ArrayLike<number> | (Vec3Like | number[])[]; points?: ArrayLike<number> | (Vec3Like | number[])[]; indices?: ArrayLike<number>; geometry?: GeometryLike } & ShapeProps)
+  | ({ kind: 'trimesh'; vertices?: ArrayLike<number> | (Vec3Like | number[])[]; points?: ArrayLike<number> | (Vec3Like | number[])[]; indices?: ArrayLike<number>; geometry?: GeometryLike } & ShapeProps);
+export declare function shapeFromGeometry(source: GeometryLike, kind?: 'convexHull' | 'trimesh'): ShapeDesc;
 export interface SyncableObject {
   position: { set(x: number, y: number, z: number): void };
   quaternion: { set(x: number, y: number, z: number, w: number): void };
@@ -13,6 +24,8 @@ export interface SyncableObject {
 export interface BodyOptions {
   type?: 'dynamic' | 'fixed' | 'kinematic';
   shape?: ShapeDesc;
+  geometry?: GeometryLike;
+  collider?: 'convexHull' | 'trimesh';
   position?: Vec3Like | number[];
   rotation?: QuatLike | number[];
   density?: number; friction?: number; restitution?: number;
