@@ -86,6 +86,77 @@ class PhysicsBody {
   }
 }
 
+class PhysicsJoint {
+  constructor(world, joint, type) {
+    this._world = world;
+    this._joint = joint;
+    this.type = type;
+  }
+  get raw() { return this._joint; }
+  _requireMotor() {
+    if (this.type !== 'revolute' && this.type !== 'prismatic')
+      throw new Error(`photonic-physics: a "${this.type}" joint has no motor; motors exist on revolute and prismatic joints`);
+  }
+  // A body the motor held still can be asleep; a motor change must wake both
+  // bodies or a cleared motor leaves the body frozen mid-pose (found by the
+  // proof's stop check, 2026-12-01).
+  _wakeBodies() {
+    this._joint.body1().wakeUp();
+    this._joint.body2().wakeUp();
+  }
+  // Drive the joint to a target along its free axis and hold it there:
+  // radians for a revolute joint, metres for a prismatic one, both measured
+  // from the pose the joint was created in. Stiffness and damping tune the
+  // hold; the defaults held every proof scene.
+  setMotorPosition(target, options = {}) {
+    this._requireMotor();
+    this._joint.configureMotorPosition(target, V(options.stiffness, 1e5), V(options.damping, 1e3));
+    this._wakeBodies();
+    return this;
+  }
+  // Drive the joint at a steady speed along its free axis (radians or metres
+  // per second). Goes through the engine's combined motor call with the
+  // position terms zeroed: the dedicated velocity call's factor term
+  // under-delivered in testing (0.37 m in 1 s at a 1 m/s target, 2026-12-01).
+  setMotorVelocity(target) {
+    this._requireMotor();
+    this._joint.configureMotor(0, target, 0, 0);
+    this._wakeBodies();
+    return this;
+  }
+  // Position and velocity in one call, for a drive that should arrive at a
+  // target while moving at a capped speed.
+  setMotor(options = {}) {
+    this._requireMotor();
+    const hasPosition = options.targetPosition != null;
+    this._joint.configureMotor(
+      V(options.targetPosition),
+      V(options.targetVelocity),
+      V(options.stiffness, hasPosition ? 1e5 : 0),
+      V(options.damping, hasPosition ? 1e3 : 0),
+    );
+    this._wakeBodies();
+    return this;
+  }
+  // Release the joint: free to move under gravity and contacts again. This
+  // engine build does not switch a configured motor off when its gains are
+  // zeroed (verified 2026-12-01: a zeroed motor still held a link at its
+  // target against gravity), so releasing re-creates the same joint without
+  // a motor, keeping its anchors, axis, and bodies.
+  stopMotor() {
+    this._requireMotor();
+    if (this._recreate) {
+      this._world._world.removeImpulseJoint(this._joint);
+      this._joint = this._recreate();
+    } else {
+      this._joint.configureMotor(0, 0, 0, 0);
+    }
+    this._wakeBodies();
+    return this;
+  }
+  remove() { this._world._removeJoint(this); }
+}
+
 class PhysicsWorld {
   constructor(options = {}) {
     const gravity = vec3(options.gravity, { x: 0, y: -9.81, z: 0 });
@@ -157,8 +228,15 @@ class PhysicsWorld {
         throw new Error(`photonic-physics: unknown joint type "${options.type}"`);
     }
     const joint = this._world.createImpulseJoint(data, bodyA.raw, bodyB.raw, true);
-    this._joints.add(joint);
-    return joint;
+    const handle = new PhysicsJoint(this, joint, options.type || 'revolute');
+    handle._recreate = () => this._world.createImpulseJoint(data, bodyA.raw, bodyB.raw, true);
+    this._joints.add(handle);
+    if (options.motor) {
+      if (options.motor.targetPosition != null && options.motor.targetVelocity != null) handle.setMotor(options.motor);
+      else if (options.motor.targetPosition != null) handle.setMotorPosition(options.motor.targetPosition, options.motor);
+      else if (options.motor.targetVelocity != null) handle.setMotorVelocity(options.motor.targetVelocity);
+    }
+    return handle;
   }
 
   // Advance by dt seconds in fixed steps, then sync every bound object.
@@ -185,6 +263,10 @@ class PhysicsWorld {
     if (!this._bodies.delete(body)) return;
     this._world.removeRigidBody(body.raw);
   }
+  _removeJoint(joint) {
+    if (!this._joints.delete(joint)) return;
+    this._world.removeImpulseJoint(joint.raw);
+  }
   dispose() {
     this._bodies.clear();
     this._joints.clear();
@@ -197,4 +279,4 @@ export async function createPhysicsWorld(options = {}) {
   return new PhysicsWorld(options);
 }
 
-export { PhysicsWorld, PhysicsBody };
+export { PhysicsWorld, PhysicsBody, PhysicsJoint };

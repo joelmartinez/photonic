@@ -14,7 +14,7 @@ Photonic is the shared browser 3D/WebXR rendering engine for the portfolio (Vomi
 
 ## Photonic Physics (added 2026-11-30)
 
-A sibling package, `@codecube/photonic-physics` in `physics/` in this repo, wrapping the Rapier engine behind a small rigid-body API so scenes can simulate falling, resting, colliding, and articulated mechanisms. Its shape is settled and its skeleton is landed: design record in design/PHYSICS.md, headless proof in physics/test/proof.mjs. Follow-on steps, in order: joint motors and position control; colliders built from a drawn object's geometry; a scene-binding helper once a second consumer repeats the wiring. Publishing is the owner's word only, as with the renderer.
+A sibling package, `@codecube/photonic-physics` in `physics/` in this repo, wrapping the Rapier engine behind a small rigid-body API so scenes can simulate falling, resting, colliding, and articulated mechanisms. Its shape is settled and its skeleton is landed: design record in design/PHYSICS.md, headless proof in physics/test/proof.mjs. Follow-on steps, in order: joint motors and position control — **done 2026-12-01 (0.2.0)**: revolute and prismatic motors (position, velocity, combined, and release) on the joint handle, proven headlessly at eleven checks; colliders built from a drawn object's geometry — next; a scene-binding helper once a second consumer repeats the wiring. Publishing is the owner's word only, as with the renderer.
 
 ## Standing rules
 

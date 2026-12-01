@@ -19,12 +19,25 @@ export interface BodyOptions {
   linearDamping?: number; angularDamping?: number; lockRotations?: boolean;
   object?: SyncableObject;
 }
+export interface MotorOptions {
+  targetPosition?: number; targetVelocity?: number;
+  stiffness?: number; damping?: number;
+}
 export interface JointOptions {
   type?: 'revolute' | 'fixed' | 'spherical' | 'prismatic';
   bodyA: PhysicsBody; bodyB: PhysicsBody;
   anchorA?: Vec3Like | number[]; anchorB?: Vec3Like | number[];
   axis?: Vec3Like | number[];
   frameA?: QuatLike | number[]; frameB?: QuatLike | number[];
+  motor?: MotorOptions;
+}
+export declare class PhysicsJoint {
+  readonly type: string;
+  setMotorPosition(target: number, options?: { stiffness?: number; damping?: number }): this;
+  setMotorVelocity(target: number): this;
+  setMotor(options?: MotorOptions): this;
+  stopMotor(): this;
+  remove(): void;
 }
 export interface WorldOptions { gravity?: Vec3Like | number[]; stepSize?: number; maxSubSteps?: number }
 export declare class PhysicsBody {
@@ -42,7 +55,7 @@ export declare class PhysicsWorld {
   readonly bodyCount: number;
   stepSize: number; maxSubSteps: number;
   addBody(options?: BodyOptions): PhysicsBody;
-  addJoint(options: JointOptions): unknown;
+  addJoint(options: JointOptions): PhysicsJoint;
   step(dt: number): number;
   sync(): void;
   dispose(): void;
