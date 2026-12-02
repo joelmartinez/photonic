@@ -56,9 +56,12 @@ export class PhotonicRenderer {
   constructor(containerElement, options = {}) {
     this.container = containerElement;
 
-    // Create WebGL renderer
+    // Create WebGL renderer. Antialias defaults on for the mesh scenes Photonic was
+    // built for; splat-first scenes should pass antialias: false — Spark's own guidance
+    // is that MSAA does not improve Gaussian splatting and costs real frame rate on
+    // tile-based mobile GPUs, where the fullscreen splat pass pays the resolve.
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: options.antialias ?? true,
       alpha: false
     });
 

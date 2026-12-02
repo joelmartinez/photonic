@@ -1598,6 +1598,20 @@ export class PhotonicScene {
    * @param {[number,number,number]} [options.position] - World position [x,y,z]
    * @param {[number,number,number]} [options.rotation] - Euler rotation in radians [x,y,z]
    * @param {number|[number,number,number]} [options.scale] - Uniform or per-axis scale
+   * @param {boolean|'quality'} [options.lod] - Build Spark's level-of-detail tree at load
+   *   (default true; 'quality' builds the slower, higher-quality tree). Without a tree the
+   *   renderer draws every splat every frame, which drags on phone-class GPUs for
+   *   million-plus-splat assets. Pass false to opt out.
+   * @param {number} [options.maxDrawnSplats] - Drawn-splat budget handed to Spark's LOD
+   *   (its lodSplatCount): the renderer keeps the drawn count at or under this by picking
+   *   coarser LOD splats as the camera moves. Unset leaves Spark's platform default
+   *   (about 1-1.5M on mobile, 2.5M on desktop), which does not bite on assets near that
+   *   size; phone-first hosts should set an explicit budget (500k is a good start).
+   * @param {number} [options.lodScale] - Multiplier on Spark's LOD target count.
+   * @param {number} [options.lodRenderScale] - Minimum screen size in pixels for LOD
+   *   splats (Spark default 1.0); higher values draw fewer, larger splats.
+   * @param {number} [options.minSortIntervalMs] - Minimum interval between Spark sort
+   *   passes; a small floor (e.g. 50) can smooth orbiting on weak devices.
    * @param {Function} [options.onLoad]  - Called when the splat finishes loading
    * @param {Function} [options.onError] - Called if loading fails
    * @returns {Promise<Object>} Handle with setPosition/setRotation/setScale/dispose
@@ -1608,6 +1622,11 @@ export class PhotonicScene {
       position = [0, 0, 0],
       rotation = [0, 0, 0],
       scale = 1,
+      lod = true,
+      maxDrawnSplats = null,
+      lodScale = null,
+      lodRenderScale = null,
+      minSortIntervalMs = null,
       onLoad = null,
       onError = null
     } = options;
@@ -1615,6 +1634,7 @@ export class PhotonicScene {
     if (!url) {
       throw new Error('PhotonicScene.loadSplat: options.url is required');
     }
+    const splatScene = this;
 
     // Lazy-load Spark so it is not included in the core viz bundle.
     let SplatMesh, SparkRenderer;
@@ -1630,19 +1650,34 @@ export class PhotonicScene {
 
     // Spark 2.x does not auto-create its renderer (0.1's SplatMesh did): a scene needs one
     // SparkRenderer or splats load but never draw. Create it once per scene, reusing any
-    // SparkRenderer the host already added.
+    // SparkRenderer the host already added. LOD is enabled on the renderer and the
+    // caller's budget knobs are applied at creation; when the renderer already exists
+    // they are assigned onto it, since they are plain properties.
+    const sparkRendererOptions = { renderer: this.renderer.renderer, enableLod: true };
+    if (maxDrawnSplats !== null) sparkRendererOptions.lodSplatCount = maxDrawnSplats;
+    if (lodScale !== null) sparkRendererOptions.lodSplatScale = lodScale;
+    if (lodRenderScale !== null) sparkRendererOptions.lodRenderScale = lodRenderScale;
+    if (minSortIntervalMs !== null) sparkRendererOptions.minSortIntervalMs = minSortIntervalMs;
     if (SparkRenderer && !this._sparkRenderer) {
       this.scene.traverse((obj) => {
         if (!this._sparkRenderer && obj instanceof SparkRenderer) this._sparkRenderer = obj;
       });
       if (!this._sparkRenderer) {
-        this._sparkRenderer = new SparkRenderer({ renderer: this.renderer.renderer });
+        this._sparkRenderer = new SparkRenderer(sparkRendererOptions);
         this.scene.add(this._sparkRenderer);
       }
     }
+    if (this._sparkRenderer) {
+      for (const key of ['lodSplatCount', 'lodSplatScale', 'lodRenderScale', 'minSortIntervalMs']) {
+        if (sparkRendererOptions[key] !== undefined) this._sparkRenderer[key] = sparkRendererOptions[key];
+      }
+      if (this._sparkRenderer.enableLod === false) this._sparkRenderer.enableLod = true;
+    }
 
-    // Create the Spark SplatMesh (a THREE.Object3D subclass).
-    const splatMesh = new SplatMesh({ url, onLoad });
+    // Create the Spark SplatMesh (a THREE.Object3D subclass). The lod option is what
+    // makes Spark build the mesh's LOD tree at load; without it the renderer's LOD
+    // machinery has nothing to page and every splat is drawn every frame.
+    const splatMesh = new SplatMesh({ url, onLoad, ...(lod ? { lod } : {}) });
     splatMesh.initialized.catch((err) => {
       console.error(`PhotonicScene.loadSplat: failed to load splat from "${url}"`, err);
       if (onError) onError(err);
@@ -1688,6 +1723,11 @@ export class PhotonicScene {
       },
       getSplatCount() {
         return splatMesh.packedSplats?.numSplats ?? 0;
+      },
+      // Splats the SparkRenderer actually drew on its last pass: with LOD and a budget
+      // this is at or under maxDrawnSplats; without a LOD tree it equals getSplatCount().
+      getDrawnSplatCount() {
+        return splatScene._sparkRenderer?.activeSplats ?? splatMesh.packedSplats?.numSplats ?? 0;
       },
       getSplat(index) {
         return splatMesh.packedSplats?.getSplat(index) ?? null;

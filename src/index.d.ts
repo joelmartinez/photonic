@@ -49,6 +49,7 @@ export interface SplatHandle {
   getRotation(): Vector3Like;
   getScale(): Vector3Like;
   getSplatCount(): number;
+  getDrawnSplatCount(): number;
   getSplat(index: number): unknown;
   getBoundingBox(centersOnly?: boolean): unknown;
   setVisible(visible: boolean): SplatHandle;
@@ -232,6 +233,13 @@ export interface LoadSplatOptions {
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: number | [number, number, number];
+  /** Build Spark's LOD tree at load (default true; 'quality' for the slower tree). Without it every splat is drawn every frame. */
+  lod?: boolean | 'quality';
+  /** Drawn-splat budget for Spark's LOD (its lodSplatCount). Unset leaves Spark's platform default, which does not bite on assets near that size; phone-first hosts should set one explicitly. */
+  maxDrawnSplats?: number;
+  lodScale?: number;
+  lodRenderScale?: number;
+  minSortIntervalMs?: number;
   onLoad?: () => void;
   onError?: (error: unknown) => void;
 }
@@ -323,6 +331,8 @@ export interface PhotonicSceneOptions {
   exposure?: number;
   toneMapping?: ToneMappingMode;
   pixelRatioCap?: number;
+  /** WebGL antialias (default true). Splat-first scenes should pass false: MSAA does not improve Gaussian splatting and costs frame rate on tile-based mobile GPUs. */
+  antialias?: boolean;
   postProcessing?: boolean | PostProcessingOptions;
   environment?: boolean | EnvironmentOptions;
 }
@@ -466,6 +476,7 @@ export interface PhotonicRendererOptions {
   exposure?: number;
   toneMapping?: ToneMappingMode;
   pixelRatioCap?: number;
+  antialias?: boolean;
   aoOptions?: PostProcessingOptions;
 }
 

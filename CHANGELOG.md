@@ -4,6 +4,10 @@ All notable changes to Photonic are recorded in this file. The format follows Ke
 
 ## [Unreleased]
 
+### Added
+
+- Splat level-of-detail and drawn-splat budgets in `scene.loadSplat()` (field report: a 1.18M-splat single-view asset orbited with heavy drag on a phone, while far larger scenes run smoothly in streamed-LOD viewers). Photonic previously created its SparkRenderer with no LOD configuration and its SplatMesh with no `lod` option, so Spark never built a LOD tree and every splat was sorted, projected, and rasterized every frame. Now `loadSplat` builds the LOD tree by default (`lod: true`, or `'quality'` for the slower tree; `lod: false` opts out), enables LOD on the scene's SparkRenderer, and accepts `maxDrawnSplats` (the drawn-splat budget, Spark's lodSplatCount), `lodScale`, `lodRenderScale`, and `minSortIntervalMs`, applied at renderer creation or assigned onto an existing one. The splat handle gains `getDrawnSplatCount()`, reporting what the renderer actually drew on its last pass. Measured in headless Chromium (software rendering, orbiting camera, phone viewport at 2x pixel ratio) on the 1,179,648-splat asset: drawn splats per frame fell from 1,179,648 (every frame, no budget) to 499,817 with a 500k budget, and the baseline completed no frame inside an 8-second probe window where the LOD path completed frames. Unset budgets still fall back to Spark's platform defaults (about 1–1.5M mobile, 2.5M desktop), which do not bite on assets near that size, so phone-first hosts should set `maxDrawnSplats` explicitly; hosts should also consider a lower pixel-ratio cap on phones (the reference streamed viewer renders at half resolution in its performance mode). A scene/render option `antialias: false` is now honoured (default unchanged, on): Spark's guidance is that MSAA does not improve Gaussian splatting and costs frame rate on tile-based mobile GPUs, so splat-first scenes can opt out without affecting mesh scenes.
+
 ## [0.6.0] - 2026-11-14
 
 ### Added
