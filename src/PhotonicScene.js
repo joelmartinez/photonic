@@ -14,6 +14,8 @@ import { PhotonicXRManager } from './PhotonicXRManager.js';
 import { PhotonicControlSystem } from './PhotonicControlSystem.js';
 import { bakeAmbientOcclusion as bakeOcclusion, clearBakedAmbientOcclusion as clearOcclusion } from './PhotonicBakedAO.js';
 import { createStudioEnvironment } from './PhotonicEnvironment.js';
+import { STUDIO_LOOK, createStudioBackdropTexture } from './PhotonicStudioLook.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { loadGLTFModel, loadSTLModel, loadOBJModel, resolveModelSource, modelFormatFor } from './PhotonicModelLoader.js';
 
 export class PhotonicScene {
@@ -24,18 +26,28 @@ export class PhotonicScene {
     // Create Three.js scene
     this.scene = new THREE.Scene();
 
-    // Set cornflower blue background to suggest "sky"
-    this.scene.background = new THREE.Color(0x6495ed); // Cornflower blue
+    // The studio look (F15) is the engine's default scene configuration;
+    // { studioLook: false } restores the pre-F15 defaults throughout.
+    this._studioLook = options.studioLook !== false;
+    this._backdropTexture = null;
+    if (this._studioLook) {
+      // A warm gradient backdrop in place of the old flat "sky" colour
+      this._backdropTexture = createStudioBackdropTexture();
+      this.scene.background = this._backdropTexture;
+    } else {
+      // Set cornflower blue background to suggest "sky"
+      this.scene.background = new THREE.Color(0x6495ed); // Cornflower blue
+    }
 
     // Initialize renderer (grading and pixel-ratio options ride along, F8)
     this.renderer = new PhotonicRenderer(this.container, options);
-    
+
     // Initialize camera (positioned about 1 meter up and back from origin)
     this.camera = new PhotonicCamera(this.container, this.renderer.renderer);
     this.scene.add(this.camera.getRig());
-    
+
     // Initialize grid
-    this.grid = new PhotonicGrid();
+    this.grid = new PhotonicGrid({ studioLook: this._studioLook });
     this.scene.add(this.grid.floorPlane);
     this.scene.add(this.grid.gridHelper);
     
@@ -86,6 +98,19 @@ export class PhotonicScene {
     this._frameElapsedTime = 0;
     this._frameNumber = 0;
 
+    // Studio look defaults (F15), applied before the explicit construction
+    // options below so a consumer's own choice always wins: gentle exposure,
+    // the studio environment as image-based fill, and the GTAO chain for
+    // contact darkening. Splat-first scenes (antialias: false) skip the
+    // chain, as do scenes that pass their own postProcessing option.
+    if (this._studioLook) {
+      if (options.exposure === undefined) this.renderer.setExposure(STUDIO_LOOK.exposure);
+      this.setStudioEnvironment({ intensity: STUDIO_LOOK.environmentIntensity });
+      if (options.postProcessing === undefined && options.antialias !== false) {
+        this.enablePostProcessing({ ...STUDIO_LOOK.aoOptions });
+      }
+    }
+
     // Optional composer chain from construction options (F8)
     if (options.postProcessing) {
       this.enablePostProcessing(options.postProcessing === true ? {} : options.postProcessing);
@@ -107,11 +132,15 @@ export class PhotonicScene {
   }
   
   _setupLighting() {
+    if (this._studioLook) {
+      this._setupStudioLighting();
+      return;
+    }
     // Add ambient light for overall illumination
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
     this.scene.add(ambientLight);
     this.defaultAmbientLight = ambientLight;
-    
+
     // Add directional light for shadows and definition (F7: casts by default)
     const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
     directionalLight.position.set(5, 10, 7.5);
@@ -129,6 +158,61 @@ export class PhotonicScene {
     this.scene.add(directionalLight);
     this.scene.add(directionalLight.target);
     this.defaultDirectionalLight = directionalLight;
+  }
+
+  // The studio look's lighting rig (F15): a warm key from the upper left as
+  // the only shadow caster, a hemisphere fill so shadow sides never reach
+  // black, and a cool fill from the opposite side modelling room bounce.
+  // setAmbientLight drives the hemisphere's sky colour and intensity, the
+  // same control surface the old ambient light exposed.
+  _setupStudioLighting() {
+    const rig = STUDIO_LOOK;
+    const hemisphere = new THREE.HemisphereLight(
+      rig.hemisphereLight.skyColor,
+      rig.hemisphereLight.groundColor,
+      rig.hemisphereLight.intensity
+    );
+    this.scene.add(hemisphere);
+    this.defaultAmbientLight = hemisphere;
+
+    const key = rig.keyLight;
+    const directionalLight = new THREE.DirectionalLight(key.color, key.intensity);
+    directionalLight.position.set(key.position.x, key.position.y, key.position.z);
+    directionalLight.castShadow = true;
+    directionalLight.shadow.mapSize.set(key.shadowMapSize, key.shadowMapSize);
+    directionalLight.shadow.camera.left = -key.shadowCameraExtent;
+    directionalLight.shadow.camera.right = key.shadowCameraExtent;
+    directionalLight.shadow.camera.top = key.shadowCameraExtent;
+    directionalLight.shadow.camera.bottom = -key.shadowCameraExtent;
+    directionalLight.shadow.camera.near = key.shadowCameraNear;
+    directionalLight.shadow.camera.far = key.shadowCameraFar;
+    directionalLight.shadow.camera.updateProjectionMatrix();
+    directionalLight.shadow.bias = key.shadowBias;
+    directionalLight.shadow.normalBias = key.shadowNormalBias;
+    directionalLight.shadow.radius = key.shadowRadius;
+    this.scene.add(directionalLight);
+    this.scene.add(directionalLight.target);
+    this.defaultDirectionalLight = directionalLight;
+
+    const fill = rig.fillLight;
+    const fillLight = new THREE.DirectionalLight(fill.color, fill.intensity);
+    fillLight.position.set(fill.position.x, fill.position.y, fill.position.z);
+    this.scene.add(fillLight);
+    this.scene.add(fillLight.target);
+    this.defaultFillLight = fillLight;
+  }
+
+  // The material a creator builds when the call supplies none (F15): the
+  // studio look's matte dielectric response by default — high roughness, no
+  // metalness — with per-call roughness and metalness options steering it.
+  // Scenes that opted out of the look keep three's own bare defaults.
+  _defaultMaterial(color, options = {}) {
+    if (!this._studioLook) return new THREE.MeshStandardMaterial({ color });
+    return new THREE.MeshStandardMaterial({
+      color,
+      roughness: options.roughness ?? STUDIO_LOOK.material.roughness,
+      metalness: options.metalness ?? STUDIO_LOOK.material.metalness
+    });
   }
 
   // Shadow flags for a created object (F7): cast and receive by default, cast off for transparent or emissive materials, both overridable per call.
@@ -365,6 +449,33 @@ export class PhotonicScene {
 
   getPostProcessingInfo() {
     return this.renderer.getPostProcessingInfo();
+  }
+
+  // ==================== Studio look (F15) ====================
+
+  // Report the studio look's state: whether it is on, and the live values
+  // of the pieces it sets (lights, environment, grading, output chain).
+  getStudioLookInfo() {
+    if (!this._studioLook) return { enabled: false };
+    const key = this.defaultDirectionalLight;
+    return {
+      enabled: true,
+      backdrop: this._backdropTexture ? 'gradient' : 'color',
+      keyLight: key ? {
+        color: key.color.getHex(),
+        intensity: key.intensity,
+        castShadow: key.castShadow,
+        shadowRadius: key.shadow.radius
+      } : null,
+      hemisphereIntensity: this.defaultAmbientLight ? this.defaultAmbientLight.intensity : null,
+      fillIntensity: this.defaultFillLight ? this.defaultFillLight.intensity : null,
+      environment: this.getEnvironmentInfo(),
+      exposure: this.getExposure(),
+      toneMapping: this.getToneMapping(),
+      postProcessingEnabled: this.isPostProcessingEnabled(),
+      materialDefaults: { ...STUDIO_LOOK.material },
+      boxBevel: 'auto'
+    };
   }
 
   // ==================== Baked ambient occlusion (F9) ====================
@@ -651,8 +762,8 @@ export class PhotonicScene {
       color = 0xffffff,
       emissive = 0x000000,
       emissiveIntensity = 1,
-      roughness = 0.5,
-      metalness = 0.5,
+      roughness = 0.82,
+      metalness = 0,
       opacity = 1,
       transparent = false,
       side = 'front',
@@ -811,10 +922,11 @@ export class PhotonicScene {
     } = options;
     
     const geometry = new THREE.PlaneGeometry(width, height);
-    const mat = material || new THREE.MeshStandardMaterial({ 
-      color,
-      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide
-    });
+    const mat = material || (() => {
+      const built = this._defaultMaterial(color, options);
+      built.side = doubleSided ? THREE.DoubleSide : THREE.FrontSide;
+      return built;
+    })();
     const mesh = new THREE.Mesh(geometry, mat);
     
     mesh.position.set(position.x, position.y, position.z);
@@ -872,7 +984,7 @@ export class PhotonicScene {
     } = options;
     
     const geometry = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, radialSegments);
-    const mat = material || new THREE.MeshStandardMaterial({ color });
+    const mat = material || this._defaultMaterial(color, options);
     const mesh = new THREE.Mesh(geometry, mat);
     
     mesh.position.set(position.x, position.y, position.z);
@@ -900,7 +1012,7 @@ export class PhotonicScene {
     } = options;
     
     const geometry = new THREE.SphereGeometry(radius, widthSegments, heightSegments);
-    const mat = material || new THREE.MeshStandardMaterial({ color });
+    const mat = material || this._defaultMaterial(color, options);
     const mesh = new THREE.Mesh(geometry, mat);
 
     mesh.position.set(position.x, position.y, position.z);
@@ -942,9 +1054,13 @@ export class PhotonicScene {
       rotation = { x: 0, y: 0, z: 0 },
       material = null
     } = options;
-    
-    const geometry = new THREE.BoxGeometry(width, height, depth);
-    const mat = material || new THREE.MeshStandardMaterial({ color });
+
+    // Slightly rounded edges by default under the studio look (F15), so
+    // edges catch a thin soft highlight instead of a hard CG corner:
+    // bevel: true takes the look's automatic radius, a number is an
+    // explicit radius in metres, and bevel: 0 or false keeps the sharp box.
+    const geometry = this._boxGeometry(width, height, depth, options.bevel);
+    const mat = material || this._defaultMaterial(color, options);
     const mesh = new THREE.Mesh(geometry, mat);
     
     mesh.position.set(position.x, position.y, position.z);
@@ -954,6 +1070,20 @@ export class PhotonicScene {
     this.scene.add(mesh);
 
     return this._registerSceneObject(mesh, options);
+  }
+
+  // Box geometry for createBox: a RoundedBoxGeometry when the bevel is on
+  // (the studio look's default), a plain BoxGeometry otherwise. The radius
+  // is clamped below half the smallest dimension, as rounded boxes require.
+  _boxGeometry(width, height, depth, bevel) {
+    // An explicit bevel works in any scene; only the automatic default
+    // belongs to the studio look.
+    if (bevel === false || bevel === 0) return new THREE.BoxGeometry(width, height, depth);
+    if (bevel === undefined && !this._studioLook) return new THREE.BoxGeometry(width, height, depth);
+    const minDimension = Math.min(width, height, depth);
+    const requested = typeof bevel === 'number' ? bevel : minDimension * STUDIO_LOOK.bevel.fraction;
+    const radius = Math.max(0.001, Math.min(requested, minDimension * 0.49));
+    return new RoundedBoxGeometry(width, height, depth, STUDIO_LOOK.bevel.segments, radius);
   }
 
   /**
@@ -1015,8 +1145,8 @@ export class PhotonicScene {
     // Default material: standard, or physical with clearcoat when the call asks for it (F12).
     const defaultParams = {
       color: options.color !== undefined ? options.color : (hasVertexColors ? 0xffffff : 0xb8bcc2),
-      roughness: options.roughness ?? 0.65,
-      metalness: options.metalness ?? 0.15,
+      roughness: options.roughness ?? 0.82,
+      metalness: options.metalness ?? 0,
       transparent: options.transparent ?? false,
       opacity: options.opacity ?? 1,
       vertexColors: hasVertexColors,
@@ -1769,6 +1899,10 @@ export class PhotonicScene {
       if (this._sparkRenderer.parent) this._sparkRenderer.parent.remove(this._sparkRenderer);
       if (typeof this._sparkRenderer.dispose === 'function') this._sparkRenderer.dispose();
       this._sparkRenderer = null;
+    }
+    if (this._backdropTexture) {
+      this._backdropTexture.dispose();
+      this._backdropTexture = null;
     }
     this.renderer.dispose();
     this.camera.dispose();

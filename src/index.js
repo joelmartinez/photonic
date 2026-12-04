@@ -17,5 +17,6 @@ export { PhotonicSkeleton, createSkeleton, normalizeSkeletonPose, DEFAULT_SKELET
 export { PhotonicVirtualCamera, createVirtualCamera, captureSceneStream, captureOverlayStream, VIRTUAL_CAMERA_KIND } from './PhotonicVirtualCamera.js';
 export { createStudioEnvironment } from './PhotonicEnvironment.js';
 export { loadGLTFModel, loadSTLModel, loadOBJModel } from './PhotonicModelLoader.js';
+export { PhotonicSplatViewer, SPLAT_VIEWER_DEFAULTS, computeSplatStartView, isFiniteSplatBox, transformSplatBox } from './PhotonicSplatViewer.js';
 export { estimateSplatCamera } from './splatCameraHeuristics.js';
 export { solveOriginPoseForViewerPose, composeViewerWorldPose, createPose } from './xrPoseMath.js';

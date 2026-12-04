@@ -327,6 +327,20 @@ export interface EnvironmentInfo {
   intensity: number;
 }
 
+export interface StudioLookInfo {
+  enabled: boolean;
+  backdrop?: 'gradient' | 'color';
+  keyLight?: { color: number; intensity: number; castShadow: boolean; shadowRadius: number } | null;
+  hemisphereIntensity?: number | null;
+  fillIntensity?: number | null;
+  environment?: EnvironmentInfo;
+  exposure?: number;
+  toneMapping?: ToneMappingMode;
+  postProcessingEnabled?: boolean;
+  materialDefaults?: { roughness: number; metalness: number };
+  boxBevel?: 'auto';
+}
+
 export interface PhotonicSceneOptions {
   exposure?: number;
   toneMapping?: ToneMappingMode;
@@ -335,6 +349,8 @@ export interface PhotonicSceneOptions {
   antialias?: boolean;
   postProcessing?: boolean | PostProcessingOptions;
   environment?: boolean | EnvironmentOptions;
+  /** The studio look (F15): the engine's default scene configuration — warm gradient backdrop, soft key/fill rig, studio environment fill, contact-darkening chain, matte default materials, beveled boxes. On by default; pass false to restore the pre-F15 defaults. Explicit exposure, postProcessing, and environment options override the look's own values. */
+  studioLook?: boolean;
 }
 
 export declare class PhotonicScene {
@@ -398,7 +414,8 @@ export declare class PhotonicScene {
   createWall(options?: CreateShapeOptions & { rotationY?: number }): SceneObjectHandle;
   createCylinder(options?: CreateShapeOptions & { radiusTop?: number; radiusBottom?: number; height?: number; radialSegments?: number }): SceneObjectHandle;
   createSphere(options?: CreateShapeOptions & { radius?: number; widthSegments?: number; heightSegments?: number }): SceneObjectHandle;
-  createBox(options?: CreateShapeOptions & { width?: number; height?: number; depth?: number }): SceneObjectHandle;
+  createBox(options?: CreateShapeOptions & { width?: number; height?: number; depth?: number; bevel?: boolean | number }): SceneObjectHandle;
+  getStudioLookInfo(): StudioLookInfo;
   addGeometry(options: ExternalGeometryOptions): SceneObjectHandle;
   addMesh(mesh: unknown, options?: AddMeshOptions): SceneObjectHandle;
   addMesh(options: AddMeshOptions & { mesh: unknown }): SceneObjectHandle;
@@ -846,6 +863,70 @@ export declare function createStudioEnvironment(renderer: unknown, options?: { s
 export declare function loadGLTFModel(source: string | LoadModelOptions | ArrayBuffer | Blob, options?: LoadModelOptions): Promise<GLTFLoadResult>;
 export declare function loadSTLModel(source: string | LoadModelOptions | ArrayBuffer | Blob, options?: LoadModelOptions): Promise<STLLoadResult>;
 export declare function loadOBJModel(source: string | LoadModelOptions | ArrayBuffer | Blob, options?: LoadModelOptions): Promise<OBJLoadResult>;
+
+// Shared splat viewer (factored from the private Splat Viewer Space, 2026-12-03)
+
+export interface SplatBox {
+  min: Vector3Like;
+  max: Vector3Like;
+}
+
+export interface SplatStartView {
+  position: Vector3Like;
+  target: Vector3Like;
+  distance: number;
+}
+
+export interface SplatViewerTelemetryEvent {
+  type: string;
+  data: Record<string, unknown>;
+}
+
+export interface SplatViewerOptions {
+  url?: string;
+  bytes?: Uint8Array;
+  fileName?: string;
+  rotation?: [number, number, number];
+  position?: [number, number, number];
+  scale?: number | [number, number, number];
+  lod?: boolean | 'quality';
+  maxDrawnSplats?: number;
+  pixelRatioCap?: number;
+  antialias?: boolean;
+  exposure?: number;
+  backgroundColor?: number | string;
+  fallbackStartView?: { position: Vector3Like; target: Vector3Like } | null;
+  fitMargin?: number;
+  startDirection?: [number, number, number];
+  telemetrySampleDelaysMs?: number[];
+  onTelemetry?: (event: SplatViewerTelemetryEvent) => void;
+  onReady?: () => void;
+  onError?: (error: Error) => void;
+  sceneFactory?: (container: unknown, opts: { antialias: boolean }) => unknown;
+}
+
+export declare const SPLAT_VIEWER_DEFAULTS: {
+  lod: boolean;
+  maxDrawnSplats: number;
+  pixelRatioCap: number;
+  antialias: boolean;
+  fitMargin: number;
+  telemetrySampleDelaysMs: number[];
+};
+
+export declare class PhotonicSplatViewer {
+  constructor(container: unknown, options?: SplatViewerOptions);
+  readonly options: Required<Pick<SplatViewerOptions, 'lod' | 'maxDrawnSplats' | 'pixelRatioCap' | 'fitMargin'>> & SplatViewerOptions;
+  scene: PhotonicScene | null;
+  handle: unknown;
+  startView: { position: Vector3Like; target: Vector3Like } | null;
+  resetView(): void;
+  dispose(): void;
+}
+
+export declare function isFiniteSplatBox(box: SplatBox | null | undefined): boolean;
+export declare function transformSplatBox(box: SplatBox, opts?: { rotation?: [number, number, number]; position?: [number, number, number]; scale?: number | [number, number, number] }): SplatBox | null;
+export declare function computeSplatStartView(worldBox: SplatBox, opts?: { fovDeg?: number; aspect?: number; fitMargin?: number; direction?: [number, number, number] }): SplatStartView | null;
 
 // Splat heuristics and XR pose math
 

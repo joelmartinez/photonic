@@ -8,21 +8,30 @@
 import * as THREE from 'three';
 
 export class PhotonicGrid {
-  constructor() {
+  constructor(options = {}) {
+    // The studio look (F15) warms the floor and softens the grid lines;
+    // the legacy values remain for scenes that opt out of the look.
+    this._studioLook = options.studioLook !== false;
     // Create a gray floor plane
     this.createFloorPlane();
     // Create an infinite grid using a shader
     this.createInfiniteGrid();
   }
-  
+
   createFloorPlane() {
-    // Create a large solid gray plane as the floor
+    // Create a large solid plane as the floor
     const geometry = new THREE.PlaneGeometry(10000, 10000);
-    const material = new THREE.MeshStandardMaterial({
-      color: 0xd3d3d3, // Light gray
-      roughness: 0.8,
-      metalness: 0.2
-    });
+    const material = this._studioLook
+      ? new THREE.MeshStandardMaterial({
+          color: 0xd8cdb6, // Warm cream (F15 studio floor)
+          roughness: 0.96,
+          metalness: 0
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0xd3d3d3, // Light gray
+          roughness: 0.8,
+          metalness: 0.2
+        });
     
     this.floorPlane = new THREE.Mesh(geometry, material);
     this.floorPlane.rotation.x = -Math.PI / 2; // Rotate to be horizontal
@@ -40,8 +49,8 @@ export class PhotonicGrid {
       uniforms: {
         uScale: { value: 1.0 },
         uDivisions: { value: 5.0 },  // 5 divisions = lines every 0.2 meters
-        uColor: { value: new THREE.Color(0x333333) },  // Darker for contrast
-        uOpacity: { value: 1.0 },
+        uColor: { value: new THREE.Color(this._studioLook ? 0x8a7f70 : 0x333333) },  // Warm gray under the studio look, darker gray otherwise
+        uOpacity: { value: this._studioLook ? 0.45 : 1.0 },
         uCameraPosition: { value: new THREE.Vector3(0, 5, 10) },
         // LOD thresholds: lines fade when screen-space spacing gets below these values
         // Smaller values = lines visible closer/more aggressive LOD

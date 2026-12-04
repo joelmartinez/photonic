@@ -37,6 +37,11 @@
       "types": "./src/PhotonicOverlay.d.ts"
     },
     "./package.json": "./package.json",
+    "./splat-viewer": {
+      "default": "./src/PhotonicSplatViewer.js",
+      "import": "./src/PhotonicSplatViewer.js",
+      "types": "./src/PhotonicSplatViewer.d.ts"
+    },
     "./virtual-camera": {
       "default": "./src/PhotonicVirtualCamera.js",
       "import": "./src/PhotonicVirtualCamera.js",
@@ -61,10 +66,13 @@
     "design/F12-PHYSICAL-ENVIRONMENT.md",
     "design/F13-MODEL-LOADING.md",
     "design/F14-MODEL-FORMATS.md",
+    "design/F15-STUDIO-LOOK.md",
+    "examples/studio-look-demo",
     "design/OVERLAY.md",
     "design/SKELETON-3D.md",
     "design/VIRTUAL-CAMERA.md",
     "design/PACKAGING.md",
+    "design/SPLAT-VIEWER.md",
     "CHANGELOG.md"
   ],
   "sideEffects": false,
