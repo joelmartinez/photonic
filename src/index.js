@@ -20,4 +20,4 @@ export { loadGLTFModel, loadSTLModel, loadOBJModel } from './PhotonicModelLoader
 export { PhotonicSplatViewer, SPLAT_VIEWER_DEFAULTS, computeSplatStartView, isFiniteSplatBox, transformSplatBox } from './PhotonicSplatViewer.js';
 export { estimateSplatCamera } from './splatCameraHeuristics.js';
 export { solveOriginPoseForViewerPose, composeViewerWorldPose, createPose } from './xrPoseMath.js';
-export { createProceduralMaterial, generateProceduralMaps, PROCEDURAL_SURFACES } from './PhotonicMaterials.js';
+export { applySurfaceTextureFiltering, createProceduralMaterial, generateProceduralMaps, PROCEDURAL_SURFACES } from './PhotonicMaterials.js';

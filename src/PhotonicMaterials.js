@@ -209,13 +209,47 @@ export function generateProceduralMaps(options = {}) {
   return { size, color, roughness, floor: preset.floor, surface };
 }
 
+/**
+ * Use the projected texel footprint to filter repeating or finely detailed
+ * surface maps. The renderer clamps anisotropy to the device limit.
+ */
+export function applySurfaceTextureFiltering(texture) {
+  // Implicit UV derivatives select the mip levels. Trilinear filtering
+  // blends their averages, and anisotropy keeps grazing detail along the
+  // better-resolved axis. Magnification still samples the original image.
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+}
+
 function dataTexture(buffer, size, srgb) {
   const texture = new THREE.DataTexture(buffer, size, size, THREE.RGBAFormat);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
+  applySurfaceTextureFiltering(texture);
   return texture;
+}
+
+function filterProceduralDetail(shader) {
+  // Anisotropic lookup alone can retain high-frequency contrast at grazing
+  // angles. Bias toward coarser local averages once the largest projected
+  // pixel footprint spans several source texels.
+  shader.fragmentShader = `
+    float photonicSurfaceMipBias(vec2 uv, ivec2 size) {
+      vec2 texel = uv * vec2(size);
+      float footprint = max(length(dFdx(texel)), length(dFdy(texel)));
+      return 0.85 * smoothstep(1.25, 4.0, footprint);
+    }
+    ${shader.fragmentShader}
+  `
+    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
+      .replace('texture2D( map, vMapUv )',
+        'texture2D( map, vMapUv, photonicSurfaceMipBias(vMapUv, textureSize(map, 0)) )'))
+    .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment
+      .replace('texture2D( roughnessMap, vRoughnessMapUv )',
+        'texture2D( roughnessMap, vRoughnessMapUv, photonicSurfaceMipBias(vRoughnessMapUv, textureSize(roughnessMap, 0)) )'));
 }
 
 /**
@@ -232,13 +266,7 @@ export function createProceduralMaterial(options = {}) {
     roughness: 1,
     metalness: options.metalness ?? (maps.surface === 'scratched-metal' ? 0.85 : 0)
   });
-  if (maps.surface === 'carpet') {
-    for (const texture of [material.map, material.roughnessMap]) {
-      texture.magFilter = THREE.LinearFilter;
-      texture.minFilter = THREE.LinearMipmapLinearFilter;
-      texture.generateMipmaps = true;
-    }
-  }
+  material.onBeforeCompile = filterProceduralDetail;
   if (options.repeat) {
     material.map.repeat.set(options.repeat[0], options.repeat[1]);
     material.roughnessMap.repeat.copy(material.map.repeat);

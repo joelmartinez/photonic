@@ -973,4 +973,6 @@ export interface ProceduralMaps {
 }
 export declare const PROCEDURAL_SURFACES: readonly ProceduralSurface[];
 export declare function generateProceduralMaps(options?: ProceduralMaterialOptions): ProceduralMaps;
+/** Configure a color or data surface texture for trilinear mipmapping and anisotropy. */
+export declare function applySurfaceTextureFiltering(texture: object): void;
 export declare function createProceduralMaterial(options?: ProceduralMaterialOptions): unknown;
