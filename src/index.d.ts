@@ -947,3 +947,28 @@ export declare function estimateSplatCamera(source: SplatSource, overrideOptions
 export declare function solveOriginPoseForViewerPose(args: { viewerLocalPosition: unknown; viewerLocalQuaternion: unknown; desiredWorldPosition: unknown; desiredWorldQuaternion: unknown }): PoseLike;
 export declare function composeViewerWorldPose(args: { originPosition: unknown; originQuaternion: unknown; viewerLocalPosition: unknown; viewerLocalQuaternion: unknown }): PoseLike;
 export declare function createPose(position?: unknown, quaternion?: unknown): PoseLike;
+
+export type ProceduralSurface = 'painted-wall' | 'door' | 'carpet' | 'hardwood' | 'tile' | 'smoked-furniture' | 'scratched-metal' | 'printed-plastic';
+export interface ProceduralMaterialOptions {
+  surface?: ProceduralSurface;
+  seed?: number | string;
+  size?: number;
+  baseColor?: ColorValue;
+  wear?: number;
+  grime?: number;
+  scratch?: number;
+  stain?: number;
+  roughness?: [number, number];
+  metalness?: number;
+  repeat?: [number, number];
+}
+export interface ProceduralMaps {
+  size: number;
+  color: Uint8Array;
+  roughness: Uint8Array;
+  floor: string | null;
+  surface: ProceduralSurface;
+}
+export declare const PROCEDURAL_SURFACES: readonly ProceduralSurface[];
+export declare function generateProceduralMaps(options?: ProceduralMaterialOptions): ProceduralMaps;
+export declare function createProceduralMaterial(options?: ProceduralMaterialOptions): unknown;

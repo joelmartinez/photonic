@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateProceduralMaps, createProceduralMaterial, PROCEDURAL_SURFACES } from '../src/PhotonicMaterials.js';
+
+test('same seed makes the same maps, different seed differs', () => {
+  const a = generateProceduralMaps({ surface: 'painted-wall', seed: 7, size: 128 });
+  const b = generateProceduralMaps({ surface: 'painted-wall', seed: 7, size: 128 });
+  const c = generateProceduralMaps({ surface: 'painted-wall', seed: 8, size: 128 });
+  assert.deepEqual(a.color, b.color);
+  assert.notDeepEqual(a.color, c.color);
+});
+
+test('every surface generates bounded opaque maps with a floor fact where apt', () => {
+  for (const surface of PROCEDURAL_SURFACES) {
+    const maps = generateProceduralMaps({ surface, seed: 1, size: 64 });
+    assert.equal(maps.color.length, 64 * 64 * 4);
+    assert.equal(maps.roughness.length, 64 * 64 * 4);
+    for (let i = 3; i < maps.color.length; i += 4) assert.equal(maps.color[i], 255);
+  }
+  assert.equal(generateProceduralMaps({ surface: 'carpet' }).floor, 'carpet');
+  assert.equal(generateProceduralMaps({ surface: 'hardwood' }).floor, 'hardwood');
+  assert.equal(generateProceduralMaps({ surface: 'tile' }).floor, 'tile');
+  assert.equal(generateProceduralMaps({ surface: 'door' }).floor, null);
+});
+
+test('size is clamped and unknown surfaces fall back', () => {
+  assert.equal(generateProceduralMaps({ size: 4096 }).size, 512);
+  assert.equal(generateProceduralMaps({ size: 4 }).size, 64);
+  assert.equal(generateProceduralMaps({ surface: 'nope' }).surface, 'painted-wall');
+});
+
+test('wear actually varies the surface and roughness', () => {
+  const flat = generateProceduralMaps({ surface: 'door', seed: 3, size: 128, wear: 0, grime: 0, scratch: 0, stain: 0 });
+  const worn = generateProceduralMaps({ surface: 'door', seed: 3, size: 128, wear: 1, grime: 1, scratch: 1, stain: 1 });
+  assert.notDeepEqual(flat.color, worn.color);
+  const roughValues = new Set(worn.roughness.filter((_, i) => i % 4 === 0));
+  assert.ok(roughValues.size > 8, 'roughness map varies');
+});
+
+test('material carries maps and the surface fact', () => {
+  const material = createProceduralMaterial({ surface: 'carpet', seed: 2, size: 64, repeat: [3, 3] });
+  assert.ok(material.map);
+  assert.ok(material.roughnessMap);
+  assert.deepEqual(material.userData.photonicSurface, { surface: 'carpet', floor: 'carpet' });
+  assert.equal(material.map.repeat.x, 3);
+});
