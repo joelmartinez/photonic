@@ -29,6 +29,7 @@ const DEFAULT_PIXEL_RATIO_CAP = 2;
 // Screen-space AO defaults (F9 retune): the GTAO pass now only does contact darkening for things that move, so it runs wider and softer than the F8 defaults and its strength is capped below black. Static occlusion is the baked pass's job (PhotonicScene.bakeAmbientOcclusion).
 const AO_BLEND_CEILING = 0.85;
 const DEFAULT_AO_OPTIONS = {
+  grainStrength: 0,
   blendIntensity: 0.55,
   radius: 0.9,
   distanceExponent: 1.5,
@@ -146,6 +147,7 @@ export class PhotonicRenderer {
       this._aoOptions = { ...this._aoOptions, ...options };
     }
     this._postProcessingEnabled = true;
+    if (this._aoPass) this._applyAOOptions();
     if (scene && camera) this._buildComposer(scene, camera);
     return this;
   }
@@ -180,7 +182,9 @@ export class PhotonicRenderer {
   }
 
   _applyAOOptions() {
-    const { blendIntensity, denoiseRadius, denoiseSamples, denoiseRings, denoiseRadiusExponent, ...gtaoParameters } = this._aoOptions;
+    const { grainStrength, blendIntensity, denoiseRadius, denoiseSamples,
+      denoiseRings, denoiseRadiusExponent, ...gtaoParameters } = this._aoOptions;
+    this._applyFilmGrain(grainStrength);
     // Intensity ceiling (F9): the dynamic pass may darken contact, never crush it toward black, however it is tuned.
     if (blendIntensity !== undefined) this._aoPass.blendIntensity = Math.min(blendIntensity, AO_BLEND_CEILING);
     const parameters = Object.fromEntries(Object.entries(gtaoParameters).filter(([, v]) => v !== undefined));
@@ -194,11 +198,34 @@ export class PhotonicRenderer {
     if (Object.keys(pdParameters).length > 0) this._aoPass.updatePdMaterial(pdParameters);
   }
 
-  _buildComposer(scene, camera) {
-    if (this._composer && this._composerScene === scene && this._composerCamera === camera) {
-      this._applyAOOptions();
-      return;
+  _applyFilmGrain(strength) {
+    const pass = this._outputPass;
+    const amount = Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 0;
+    if (!pass.uniforms.photonicGrainStrength && amount > 0) {
+      pass.uniforms.photonicGrainStrength = { value: 0 };
+      pass.uniforms.photonicGrainFrame = { value: 0 };
+      // Apply monochrome grain in display space after tone mapping and transfer,
+      // sharing the existing full-screen draw and render target.
+      const source = pass.material.fragmentShader.trimEnd();
+      pass.material.fragmentShader = `
+        uniform highp float photonicGrainStrength;
+        uniform highp float photonicGrainFrame;
+        ${source.slice(0, -1)}
+          if (photonicGrainStrength > 0.0) {
+            vec3 p = fract(vec3(gl_FragCoord.xy, photonicGrainFrame) * 0.1031);
+            p += dot(p, p.zyx + 31.32);
+            float grain = fract((p.x + p.y) * p.z) - 0.5;
+            gl_FragColor.rgb = clamp(gl_FragColor.rgb + grain * photonicGrainStrength, 0.0, 1.0);
+          }
+        }
+      `;
+      pass.material.needsUpdate = true;
     }
+    if (pass.uniforms.photonicGrainStrength) pass.uniforms.photonicGrainStrength.value = amount;
+  }
+
+  _buildComposer(scene, camera) {
+    if (this._composer && this._composerScene === scene && this._composerCamera === camera) return;
     this._disposeComposer();
     const width = this.container.clientWidth || 1;
     const height = this.container.clientHeight || 1;
@@ -248,6 +275,8 @@ export class PhotonicRenderer {
   render(scene, camera) {
     if (this._postProcessingEnabled && !this.renderer.xr.isPresenting) {
       this._buildComposer(scene, camera);
+      const grainFrame = this._outputPass.uniforms.photonicGrainFrame;
+      if (grainFrame) grainFrame.value = (grainFrame.value + 1) % 4096;
       this._composer.render();
       return;
     }

@@ -35,7 +35,7 @@ export const PROCEDURAL_SURFACES = Object.freeze([
 const PRESETS = {
   'painted-wall': { baseColor: 0xcfc8b4, wear: 0.35, grime: 0.45, scratch: 0.25, stain: 0.3, roughness: [0.72, 0.95], floor: null },
   'door': { baseColor: 0x8a7a63, wear: 0.55, grime: 0.6, scratch: 0.5, stain: 0.35, roughness: [0.55, 0.9], floor: null },
-  'carpet': { baseColor: 0x5d6066, wear: 0.3, grime: 0.5, scratch: 0, stain: 0.55, roughness: [0.92, 1], floor: 'carpet' },
+  'carpet': { baseColor: 0x5d6066, wear: 0.25, grime: 0.33, scratch: 0, stain: 0.24, roughness: [0.92, 1], floor: 'carpet' },
   'hardwood': { baseColor: 0x9a7448, wear: 0.4, grime: 0.3, scratch: 0.35, stain: 0.2, roughness: [0.45, 0.8], floor: 'hardwood' },
   'tile': { baseColor: 0xb9bcb4, wear: 0.2, grime: 0.4, scratch: 0.15, stain: 0.3, roughness: [0.25, 0.6], floor: 'tile' },
   'smoked-furniture': { baseColor: 0xa89878, wear: 0.45, grime: 0.75, scratch: 0.3, stain: 0.5, roughness: [0.6, 0.92], floor: null },
@@ -109,6 +109,7 @@ function fbm(noises, u, v) {
 export function generateProceduralMaps(options = {}) {
   const surface = PROCEDURAL_SURFACES.includes(options.surface) ? options.surface : 'painted-wall';
   const preset = PRESETS[surface];
+  const carpet = surface === 'carpet';
   const size = Math.min(512, Math.max(64, Math.round(options.size ?? 256)));
   const wear = clamp01(options.wear ?? preset.wear);
   const grime = clamp01(options.grime ?? preset.grime);
@@ -151,25 +152,26 @@ export function generateProceduralMaps(options = {}) {
       const u = x / size;
       const i = (y * size + x) * 4;
 
-      let shade = 0.88 + fbm(blotch, u, v) * 0.24;
-      let wearHere = clamp01((fbm(grain, u, v) - 0.45) * 2) * wear;
-      // Corners and edges take the knocks: wear rises near the uv border,
-      // grime settles toward the bottom of the surface.
+      const mottling = fbm(blotch, u, v);
+      const fibre = fbm(grain, u, v);
+      let shade = 0.88 + mottling * 0.24;
+      let wearHere = clamp01((fibre - 0.45) * 2) * wear;
       const edge = Math.min(u, 1 - u, v, 1 - v);
-      wearHere = clamp01(wearHere + clamp01((0.08 - edge) / 0.08) * wear * 0.7);
-      const grimeHere = clamp01(grime * (0.35 + 0.65 * (1 - v)) * (0.5 + fbm(blotch, v, u)));
+      // Carpet UVs represent a repeating floor, without a privileged edge.
+      if (!carpet) wearHere = clamp01(wearHere + clamp01((0.08 - edge) / 0.08) * wear * 0.7);
+      const grimeBias = carpet ? 0.62 : 0.35 + 0.65 * (1 - v);
+      const grimeHere = clamp01(grime * grimeBias * (0.5 + fbm(blotch, v, u)));
       const stainHere = clamp01((fbm(stainNoise, u, v) - 0.58) * 3) * stain;
 
-      if (surface === 'carpet') {
-        // Pile speckle: high-frequency light and dark fibres.
-        shade *= 0.82 + rand() * 0.36;
+      if (carpet) {
+        shade = (0.95 + mottling * 0.10) * (0.98 + fibre * 0.04);
       } else if (surface === 'tile') {
         const grout = Math.min((u * 4) % 1, (v * 4) % 1);
         if (grout < 0.035) { shade *= 0.55; wearHere *= 0.3; }
       } else if (surface === 'hardwood') {
         const plank = Math.floor(v * 5);
         const seam = (v * 5) % 1;
-        shade *= 0.9 + ((plank * 37) % 10) / 50 + Math.sin((u * 90) + fbm(grain, u, v) * 9) * 0.045;
+        shade *= 0.9 + ((plank * 37) % 10) / 50 + Math.sin((u * 90) + fibre * 9) * 0.045;
         if (seam < 0.02) shade *= 0.6;
       } else if (surface === 'printed-plastic') {
         // Faint layer lines from the print bed.
@@ -185,6 +187,7 @@ export function generateProceduralMaps(options = {}) {
         const dist = Math.hypot(px - s.dx * t, py - s.dy * t);
         if (dist < 0.004) scratchHere = Math.max(scratchHere, s.strength * (1 - dist / 0.004));
       }
+      if (carpet) scratchHere *= clamp01(edge / 0.025);
       wearHere = clamp01(wearHere + scratchHere * 0.8);
 
       for (let ch = 0; ch < 3; ch++) {
@@ -229,6 +232,13 @@ export function createProceduralMaterial(options = {}) {
     roughness: 1,
     metalness: options.metalness ?? (maps.surface === 'scratched-metal' ? 0.85 : 0)
   });
+  if (maps.surface === 'carpet') {
+    for (const texture of [material.map, material.roughnessMap]) {
+      texture.magFilter = THREE.LinearFilter;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.generateMipmaps = true;
+    }
+  }
   if (options.repeat) {
     material.map.repeat.set(options.repeat[0], options.repeat[1]);
     material.roughnessMap.repeat.copy(material.map.repeat);

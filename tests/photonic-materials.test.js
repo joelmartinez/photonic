@@ -55,3 +55,20 @@ test('generated colour averages near the named base colour', () => {
   const pixels = maps.color.length / 4;
   [0xb0, 0xb8, 0xc0].forEach((want, ch) => assert.ok(Math.abs(mean[ch] / pixels - want) < 16, `channel ${ch}`));
 });
+
+test('carpet wraps smoothly in both axes and has low-contrast fibres', () => {
+  const { size, color, roughness } = generateProceduralMaps({ surface: 'carpet', seed: 11, size: 128 });
+  const edgeDifferences = data => {
+    const sample = (x, y) => data[(y * size + x) * 4];
+    let sum = 0;
+    for (let i = 0; i < size; i++) {
+      sum += Math.abs(sample(0, i) - sample(size - 1, i));
+      sum += Math.abs(sample(i, 0) - sample(i, size - 1));
+    }
+    return sum / (2 * size);
+  };
+  assert.ok(edgeDifferences(color) < 2);
+  assert.ok(edgeDifferences(roughness) < 2);
+  const red = color.filter((_, i) => i % 4 === 0);
+  assert.ok(Math.max(...red) - Math.min(...red) < 24);
+});

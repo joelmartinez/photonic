@@ -264,6 +264,8 @@ export interface XRState {
 export type ToneMappingMode = 'none' | 'linear' | 'reinhard' | 'cineon' | 'aces' | 'agx' | 'neutral' | number;
 
 export interface PostProcessingOptions {
+  /** Peak-to-peak full-frame monochrome grain in display RGB. Defaults to 0. */
+  grainStrength?: number;
   blendIntensity?: number;
   radius?: number;
   distanceExponent?: number;
