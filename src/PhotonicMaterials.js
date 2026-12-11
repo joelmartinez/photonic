@@ -232,24 +232,26 @@ function dataTexture(buffer, size, srgb) {
   return texture;
 }
 
-function filterProceduralDetail(shader) {
-  // Anisotropic lookup alone can retain high-frequency contrast at grazing
-  // angles. Bias toward coarser local averages once the largest projected
-  // pixel footprint spans several source texels.
-  shader.fragmentShader = `
-    float photonicSurfaceMipBias(vec2 uv, ivec2 size) {
-      vec2 texel = uv * vec2(size);
-      float footprint = max(length(dFdx(texel)), length(dFdy(texel)));
-      return 0.85 * smoothstep(1.25, 4.0, footprint);
-    }
-    ${shader.fragmentShader}
-  `
-    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
-      .replace('texture2D( map, vMapUv )',
-        'texture2D( map, vMapUv, photonicSurfaceMipBias(vMapUv, textureSize(map, 0)) )'))
-    .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment
-      .replace('texture2D( roughnessMap, vRoughnessMapUv )',
-        'texture2D( roughnessMap, vRoughnessMapUv, photonicSurfaceMipBias(vRoughnessMapUv, textureSize(roughnessMap, 0)) )'));
+class ProceduralSurfaceMaterial extends THREE.MeshStandardMaterial {
+  onBeforeCompile(shader) {
+    // Anisotropic lookup alone can retain high-frequency contrast at grazing
+    // angles. Bias toward coarser local averages once the largest projected
+    // pixel footprint spans several source texels.
+    shader.fragmentShader = `
+      float photonicSurfaceMipBias(vec2 uv, ivec2 size) {
+        vec2 texel = uv * vec2(size);
+        float footprint = max(length(dFdx(texel)), length(dFdy(texel)));
+        return 0.85 * smoothstep(1.25, 4.0, footprint);
+      }
+      ${shader.fragmentShader}
+    `
+      .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
+        .replace('texture2D( map, vMapUv )',
+          'texture2D( map, vMapUv, photonicSurfaceMipBias(vMapUv, textureSize(map, 0)) )'))
+      .replace('#include <roughnessmap_fragment>', THREE.ShaderChunk.roughnessmap_fragment
+        .replace('texture2D( roughnessMap, vRoughnessMapUv )',
+          'texture2D( roughnessMap, vRoughnessMapUv, photonicSurfaceMipBias(vRoughnessMapUv, textureSize(roughnessMap, 0)) )'));
+  }
 }
 
 /**
@@ -260,13 +262,12 @@ function filterProceduralDetail(shader) {
  */
 export function createProceduralMaterial(options = {}) {
   const maps = generateProceduralMaps(options);
-  const material = new THREE.MeshStandardMaterial({
+  const material = new ProceduralSurfaceMaterial({
     map: dataTexture(maps.color, maps.size, true),
     roughnessMap: dataTexture(maps.roughness, maps.size, false),
     roughness: 1,
     metalness: options.metalness ?? (maps.surface === 'scratched-metal' ? 0.85 : 0)
   });
-  material.onBeforeCompile = filterProceduralDetail;
   if (options.repeat) {
     material.map.repeat.set(options.repeat[0], options.repeat[1]);
     material.roughnessMap.repeat.copy(material.map.repeat);

@@ -103,6 +103,9 @@ test('procedural shaders use the same footprint bias for the color and roughness
   const material = createProceduralMaterial({ size: 64 });
   const shader = { fragmentShader: ShaderLib.standard.fragmentShader };
   material.onBeforeCompile(shader);
+  const cloneShader = { fragmentShader: ShaderLib.standard.fragmentShader };
+  material.clone().onBeforeCompile(cloneShader);
+  assert.equal(cloneShader.fragmentShader, shader.fragmentShader);
   assert.match(shader.fragmentShader, /dFdx\(texel\)/);
   assert.match(shader.fragmentShader, /dFdy\(texel\)/);
   assert.match(shader.fragmentShader, /photonicSurfaceMipBias\(vMapUv, textureSize\(map, 0\)\)/);
