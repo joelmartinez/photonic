@@ -68,7 +68,12 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 function colorChannels(value) {
+  // THREE.Color stores linear working-space components, but the generated
+  // bytes land in an sRGB texture: convert back, or every surface renders
+  // far darker than the colour it names (a 0xb0b8c0 base averaged ~108
+  // instead of ~176 before this fix, caught by the HootCAD adoption).
   const c = new THREE.Color(value);
+  c.convertLinearToSRGB();
   return [c.r, c.g, c.b];
 }
 

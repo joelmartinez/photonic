@@ -44,3 +44,14 @@ test('material carries maps and the surface fact', () => {
   assert.deepEqual(material.userData.photonicSurface, { surface: 'carpet', floor: 'carpet' });
   assert.equal(material.map.repeat.x, 3);
 });
+
+test('generated colour averages near the named base colour', () => {
+  // The bytes go into an sRGB texture, so they must be sRGB values: with
+  // wear and grime off, the mean sits near the base colour, not at its
+  // much darker linear components.
+  const maps = generateProceduralMaps({ surface: 'printed-plastic', baseColor: 0xb0b8c0, seed: 5, size: 128, wear: 0, grime: 0, scratch: 0, stain: 0 });
+  const mean = [0, 0, 0];
+  for (let i = 0; i < maps.color.length; i += 4) for (let ch = 0; ch < 3; ch++) mean[ch] += maps.color[i + ch];
+  const pixels = maps.color.length / 4;
+  [0xb0, 0xb8, 0xc0].forEach((want, ch) => assert.ok(Math.abs(mean[ch] / pixels - want) < 16, `channel ${ch}`));
+});
