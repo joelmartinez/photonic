@@ -77,6 +77,7 @@
   ],
   "sideEffects": false,
   "scripts": {
+    "test": "node --test tests/*.test.js",
     "pack:dry-run": "npm pack --dry-run"
   },
   "peerDependencies": {

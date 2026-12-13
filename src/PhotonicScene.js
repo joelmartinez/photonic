@@ -46,8 +46,11 @@ export class PhotonicScene {
     this.camera = new PhotonicCamera(this.container, this.renderer.renderer);
     this.scene.add(this.camera.getRig());
 
-    // Initialize grid
-    this.grid = new PhotonicGrid({ studioLook: this._studioLook });
+    // Initialize grid. options.grid carries PhotonicGrid options through
+    // (floorColor, floorOpacity, showFloor, gridColor, gridOpacity) so a
+    // dark stage can dress the floor at construction; the scene's own
+    // studioLook choice stays authoritative over a grid-level one.
+    this.grid = new PhotonicGrid({ ...(options.grid || {}), studioLook: this._studioLook });
     this.scene.add(this.grid.floorPlane);
     this.scene.add(this.grid.gridHelper);
     

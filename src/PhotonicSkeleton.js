@@ -5,6 +5,12 @@
  * touches a joint the pose did not measure is drawn as a dashed line instead
  * of a cylinder (F3), and that joint is a hollow wireframe sphere, so
  * not-measured reads as not-measured from any camera angle.
+ *
+ * Character styling is opt-in and additive: style.boneTaper narrows each
+ * bone toward its distal end (the second joint of the connection), and the
+ * boneRadiusFor / jointRadiusFor constructor callbacks scale individual
+ * bones and joints. With none of them set the look is exactly the original
+ * uniform cylinders and equal joint spheres.
  */
 
 import * as THREE from 'three';
@@ -14,6 +20,10 @@ export const DEFAULT_SKELETON_STYLE = {
   boneColor: 0x38bdf8,
   boneOpacity: 0.45,
   boneRadius: 0.016,
+  // 0 = uniform cylinder (the original look). Above 0 the distal end of
+  // each bone (second joint of the connection) narrows to
+  // boneRadius * (1 - boneTaper); clamped to 0..0.95.
+  boneTaper: 0,
   outlineColor: 0x7dd3fc,
   outlineOpacity: 0.3,
   outlineScale: 1.45,
@@ -76,6 +86,20 @@ export function normalizeSkeletonPose(pose, jointNames = COCO17_JOINT_NAMES) {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+// A radius callback returns a scale relative to the style radius. Anything
+// that is not a finite, non-negative number declines (scale 1), so a hook
+// can answer only for the bones/joints it cares about.
+function radiusScale(fn, ...args) {
+  if (typeof fn !== 'function') return 1;
+  const v = fn(...args);
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 1;
+}
+
+function clampTaper(taper) {
+  return typeof taper === 'number' && Number.isFinite(taper)
+    ? Math.min(0.95, Math.max(0, taper)) : 0;
+}
+
 export class PhotonicSkeleton {
   constructor(parent, options = {}) {
     const host = parent?.scene && typeof parent.scene.add === 'function' ? parent.scene
@@ -86,6 +110,12 @@ export class PhotonicSkeleton {
     this.jointNames = options.jointNames || COCO17_JOINT_NAMES;
     this._showHollowJoints = options.showHollowJoints ?? this.style.showHollowJoints;
     this._showNotSeenBones = options.showNotSeenBones ?? this.style.showNotSeenBones;
+    // Per-bone / per-joint radius scale hooks (see radiusScale). They live
+    // in options, not style, because style stays plain serializable data.
+    // boneRadiusFor(a, b) sees the connection in its authored order
+    // (proximal, distal); jointRadiusFor(name) sees the joint name.
+    this._boneRadiusFor = options.boneRadiusFor || null;
+    this._jointRadiusFor = options.jointRadiusFor || null;
     this.group = new THREE.Group();
     this.group.userData.kind = 'skeleton';
     host.add(this.group);
@@ -95,6 +125,21 @@ export class PhotonicSkeleton {
     this._sphereGeo = new THREE.SphereGeometry(1, 24, 16);
     this._hollowGeo = new THREE.SphereGeometry(1, 16, 10);
     this._cylGeo = new THREE.CylinderGeometry(1, 1, 1, 16, 1);
+    this._taperGeos = new Map(); // taper value -> tapered unit cylinder
+  }
+
+  // Unit cylinder for a taper. The bone quaternion maps +Y onto the
+  // proximal->distal direction, so the cylinder's top (+Y) end is distal:
+  // radiusTop carries the taper, radiusBottom stays 1. Taper 0 returns the
+  // shared uniform geometry, keeping the default path unchanged.
+  _boneGeometry(taper) {
+    if (taper <= 0) return this._cylGeo;
+    let geo = this._taperGeos.get(taper);
+    if (!geo) {
+      geo = new THREE.CylinderGeometry(1 - taper, 1, 1, 16, 1);
+      this._taperGeos.set(taper, geo);
+    }
+    return geo;
   }
 
   setStyle(partial = {}) { this.style = { ...this.style, ...partial }; this._applyPose(); return this; }
@@ -165,12 +210,13 @@ export class PhotonicSkeleton {
       rec.glow.visible = rec.visible;
       rec.hollow.visible = rec.hollowShown;
       rec.group.position.copy(rec.world);
-      rec.core.scale.setScalar(s.jointRadius);
-      rec.glow.scale.setScalar(s.jointRadius * s.glowScale);
+      const jointRadius = s.jointRadius * radiusScale(this._jointRadiusFor, name);
+      rec.core.scale.setScalar(jointRadius);
+      rec.glow.scale.setScalar(jointRadius * s.glowScale);
       rec.glow.material.color.setHex(s.glowColor);
       rec.glow.material.opacity = s.glowOpacity;
       rec.core.material.color.setHex(s.jointColor);
-      rec.hollow.scale.setScalar(s.jointRadius * s.hollowJointScale);
+      rec.hollow.scale.setScalar(jointRadius * s.hollowJointScale);
       rec.hollow.material.color.setHex(s.hollowJointColor);
       rec.hollow.material.opacity = s.hollowJointOpacity;
     }
@@ -190,7 +236,12 @@ export class PhotonicSkeleton {
         const len = dir.length();
         const center = ra.world.clone().add(rb.world).multiplyScalar(0.5);
         const quat = new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().normalize());
-        for (const [mesh, r] of [[rec.fill, s.boneRadius], [rec.shell, s.boneRadius * s.outlineScale]]) {
+        const boneRadius = s.boneRadius * radiusScale(this._boneRadiusFor, a, b);
+        const geo = this._boneGeometry(clampTaper(s.boneTaper));
+        // Fill and shell share the (possibly tapered) geometry, so the
+        // outline follows the taper at outlineScale.
+        for (const [mesh, r] of [[rec.fill, boneRadius], [rec.shell, boneRadius * s.outlineScale]]) {
+          if (mesh.geometry !== geo) mesh.geometry = geo;
           mesh.position.copy(center); mesh.quaternion.copy(quat); mesh.scale.set(r, len, r); mesh.visible = len >= 1e-7;
         }
         rec.fill.material.color.setHex(s.boneColor);
@@ -244,11 +295,13 @@ export class PhotonicSkeleton {
     this.group.parent?.remove(this.group);
     this.group.traverse((o) => {
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
-      if (o.geometry && o.geometry !== this._sphereGeo && o.geometry !== this._hollowGeo && o.geometry !== this._cylGeo) o.geometry.dispose();
+      if (o.geometry && o.geometry !== this._sphereGeo && o.geometry !== this._hollowGeo && o.geometry !== this._cylGeo && ![...this._taperGeos.values()].includes(o.geometry)) o.geometry.dispose();
     });
     this._sphereGeo.dispose();
     this._hollowGeo.dispose();
     this._cylGeo.dispose();
+    for (const geo of this._taperGeos.values()) geo.dispose();
+    this._taperGeos.clear();
     this._joints.clear();
     this._bones.clear();
   }

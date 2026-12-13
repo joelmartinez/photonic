@@ -1,8 +1,16 @@
 /**
  * PhotonicGrid - Infinite grid for Photonic framework
- * 
+ *
  * Creates an infinite grid effect like "the matrix" using a shader-based approach.
  * Grid is gray to contrast with the light blue sky background.
+ *
+ * Options (all opt-in; unset keeps the studio/legacy defaults exactly):
+ *   studioLook   - false restores the pre-F15 floor and line values
+ *   floorColor   - floor plane colour (e.g. a dark stage colour)
+ *   floorOpacity - floor plane opacity; below 1 makes the floor transparent
+ *   showFloor    - false starts with the floor plane hidden (grid only)
+ *   gridColor    - grid line colour
+ *   gridOpacity  - grid line opacity
  */
 
 import * as THREE from 'three';
@@ -12,6 +20,7 @@ export class PhotonicGrid {
     // The studio look (F15) warms the floor and softens the grid lines;
     // the legacy values remain for scenes that opt out of the look.
     this._studioLook = options.studioLook !== false;
+    this._options = options;
     // Create a gray floor plane
     this.createFloorPlane();
     // Create an infinite grid using a shader
@@ -32,11 +41,17 @@ export class PhotonicGrid {
           roughness: 0.8,
           metalness: 0.2
         });
-    
+    if (this._options.floorColor !== undefined) material.color.set(this._options.floorColor);
+    if (this._options.floorOpacity !== undefined) {
+      material.opacity = this._options.floorOpacity;
+      material.transparent = this._options.floorOpacity < 1;
+    }
+
     this.floorPlane = new THREE.Mesh(geometry, material);
     this.floorPlane.rotation.x = -Math.PI / 2; // Rotate to be horizontal
     this.floorPlane.position.y = -0.01; // Slightly below the grid to avoid z-fighting
     this.floorPlane.receiveShadow = true;
+    if (this._options.showFloor === false) this.floorPlane.visible = false;
   }
   
   createInfiniteGrid() {
@@ -49,8 +64,8 @@ export class PhotonicGrid {
       uniforms: {
         uScale: { value: 1.0 },
         uDivisions: { value: 5.0 },  // 5 divisions = lines every 0.2 meters
-        uColor: { value: new THREE.Color(this._studioLook ? 0x8a7f70 : 0x333333) },  // Warm gray under the studio look, darker gray otherwise
-        uOpacity: { value: this._studioLook ? 0.45 : 1.0 },
+        uColor: { value: new THREE.Color(this._options.gridColor ?? (this._studioLook ? 0x8a7f70 : 0x333333)) },  // Warm gray under the studio look, darker gray otherwise
+        uOpacity: { value: this._options.gridOpacity ?? (this._studioLook ? 0.45 : 1.0) },
         uCameraPosition: { value: new THREE.Vector3(0, 5, 10) },
         // LOD thresholds: lines fade when screen-space spacing gets below these values
         // Smaller values = lines visible closer/more aggressive LOD
@@ -254,12 +269,37 @@ export class PhotonicGrid {
   setVisible(visible) {
     this.gridHelper.visible = visible;
   }
-  
+
+  /**
+   * Set floor plane visibility
+   */
+  setFloorVisible(visible) {
+    this.floorPlane.visible = visible;
+  }
+
+  /**
+   * Set floor plane color
+   */
+  setFloorColor(color) {
+    this.floorPlane.material.color.set(color);
+  }
+
+  /**
+   * Set floor plane opacity (below 1 makes the floor transparent)
+   */
+  setFloorOpacity(opacity) {
+    this.floorPlane.material.opacity = opacity;
+    this.floorPlane.material.transparent = opacity < 1;
+    this.floorPlane.material.needsUpdate = true;
+  }
+
   /**
    * Clean up resources
    */
   dispose() {
     this.gridHelper.geometry.dispose();
     this.gridHelper.material.dispose();
+    this.floorPlane.geometry.dispose();
+    this.floorPlane.material.dispose();
   }
 }

@@ -353,6 +353,8 @@ export interface PhotonicSceneOptions {
   environment?: boolean | EnvironmentOptions;
   /** The studio look (F15): the engine's default scene configuration — warm gradient backdrop, soft key/fill rig, studio environment fill, contact-darkening chain, matte default materials, beveled boxes. On by default; pass false to restore the pre-F15 defaults. Explicit exposure, postProcessing, and environment options override the look's own values. */
   studioLook?: boolean;
+  /** Grid/floor options passed to PhotonicGrid (floorColor, floorOpacity, showFloor, gridColor, gridOpacity), e.g. a dark floor for a dark stage. The scene's studioLook choice wins over a grid-level one. */
+  grid?: PhotonicGridOptions;
 }
 
 export declare class PhotonicScene {
@@ -525,8 +527,23 @@ export declare class PhotonicRenderer {
   dispose(): void;
 }
 
+export interface PhotonicGridOptions {
+  /** False restores the pre-F15 floor and grid-line values. */
+  studioLook?: boolean;
+  /** Floor plane colour; unset keeps the studio cream (or legacy gray). */
+  floorColor?: ColorValue;
+  /** Floor plane opacity; below 1 makes the floor transparent. */
+  floorOpacity?: number;
+  /** False starts with the floor plane hidden, grid lines only. */
+  showFloor?: boolean;
+  /** Grid line colour; unset keeps the studio/legacy value. */
+  gridColor?: ColorValue;
+  /** Grid line opacity; unset keeps the studio/legacy value. */
+  gridOpacity?: number;
+}
+
 export declare class PhotonicGrid {
-  constructor();
+  constructor(options?: PhotonicGridOptions);
   floorPlane: unknown;
   gridHelper: unknown;
   createFloorPlane(): unknown;
@@ -539,6 +556,9 @@ export declare class PhotonicGrid {
   setFineLODThreshold(threshold: number): void;
   setCenterLODThreshold(threshold: number): void;
   setVisible(visible: boolean): void;
+  setFloorVisible(visible: boolean): void;
+  setFloorColor(color: ColorValue): void;
+  setFloorOpacity(opacity: number): void;
   dispose(): void;
 }
 
@@ -724,6 +744,8 @@ export interface SkeletonStyle {
   boneColor: number;
   boneOpacity: number;
   boneRadius: number;
+  /** 0 (default) = uniform bone cylinders. Above 0 each bone narrows toward its distal end (the connection's second joint) to boneRadius * (1 - boneTaper); clamped to 0..0.95. The outline shell follows the taper. */
+  boneTaper: number;
   outlineColor: number;
   outlineOpacity: number;
   outlineScale: number;
@@ -775,6 +797,10 @@ export interface PhotonicSkeletonOptions {
   jointNames?: string[];
   showHollowJoints?: boolean;
   showNotSeenBones?: boolean;
+  /** Per-bone radius scale, relative to style.boneRadius. Called with the connection in authored (proximal, distal) order; return a finite non-negative scale, or anything else to decline (scale 1). Lives in options, not style, so style stays serializable. */
+  boneRadiusFor?: (a: string, b: string) => number | null | undefined;
+  /** Per-joint radius scale, relative to style.jointRadius; scales core, glow, and hollow marker together. Return a finite non-negative scale, or anything else to decline (scale 1). */
+  jointRadiusFor?: (name: string) => number | null | undefined;
 }
 
 export interface SetSkeletonPoseOptions {
