@@ -540,6 +540,20 @@ export interface PhotonicGridOptions {
   gridColor?: ColorValue;
   /** Grid line opacity; unset keeps the studio/legacy value. */
   gridOpacity?: number;
+  /** Colour of the x=0 / z=0 axis lines; unset follows gridColor. */
+  axisColor?: ColorValue;
+  /** Metres from the fade centre where the radial fade begins (default 9). */
+  fadeStart?: number;
+  /** Metres from the fade centre where the grid reaches zero alpha (default 20). */
+  fadeEnd?: number;
+  /** Fixed [x, z] fade centre; unset follows the camera. */
+  fadeCenter?: [number, number];
+  /** Minor line spacing in metres (default 0.2). */
+  minorSpacing?: number;
+  /** Major line spacing in metres (default 1). */
+  majorSpacing?: number;
+  /** Super line spacing in metres (default 10). */
+  superSpacing?: number;
 }
 
 export declare class PhotonicGrid {
@@ -550,8 +564,11 @@ export declare class PhotonicGrid {
   createInfiniteGrid(): unknown;
   setScale(scale: number): void;
   updateCameraPosition(cameraPosition: Vector3Like | unknown): void;
+  setFadeRange(fadeStart: number, fadeEnd: number): void;
+  setFadeCenter(x: number | null, z?: number): void;
   setDivisions(divisions: number): void;
   setColor(color: ColorValue): void;
+  setAxisColor(color: ColorValue): void;
   setOpacity(opacity: number): void;
   setFineLODThreshold(threshold: number): void;
   setCenterLODThreshold(threshold: number): void;
