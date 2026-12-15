@@ -46,6 +46,11 @@
       "default": "./src/PhotonicVirtualCamera.js",
       "import": "./src/PhotonicVirtualCamera.js",
       "types": "./src/PhotonicVirtualCamera.d.ts"
+    },
+    "./grid": {
+      "default": "./src/PhotonicGrid.js",
+      "import": "./src/PhotonicGrid.js",
+      "types": "./src/index.d.ts"
     }
   },
   "files": [
